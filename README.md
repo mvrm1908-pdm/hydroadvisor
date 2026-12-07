@@ -1,5 +1,7 @@
 # HydroAdvisor: Hydraulic Pump Leakage Classification & Maintenance Support
 
+![HydroAdvisor app: a real held-out UCI test cycle with prediction, true class and input coverage](docs/figures/app_screenshot.png)
+
 **Kurzfassung (Deutsch):** Prototyp aus meiner Masterarbeit: Klassifikation der inneren Leckage von Hydraulikpumpen (keine / schwach / stark) auf Basis von Prüfstandsdaten, Ableitung einer Instandhaltungsempfehlung und lokal betriebener Chat zur Erläuterung. Validiert ausschließlich auf einem öffentlichen Labordatensatz, kein Serienprodukt.
 
 Prototype from my M.Sc. thesis *"A Conceptual Framework for Predictive Maintenance of Hydraulic Pumps Using Sensor-Based Condition Monitoring"* (FOM Hochschule Essen, 2026, grade 2.0).
@@ -32,12 +34,14 @@ python -m venv .venv && .venv\Scripts\activate      # Windows (Linux/macOS: sour
 pip install -r requirements.txt
 python app/app.py                                   # open http://localhost:5000
 ```
+Click one of the **"Try a real test cycle"** buttons to run the model on a real held-out cycle from the dataset (healthy, weak, severe, borderline). The result shows the true class next to the prediction. For manual input, the app reports how much of the decision rests on your measurements (input coverage) and warns below 60 %.
 Optional chat: install [Ollama](https://ollama.com), run `ollama pull mistral` and keep `ollama serve` running. Without it, classification still works.
 
 To reproduce training: download the dataset (see `data/README.md`) and run `notebooks/hydraulic_pm_pipeline.ipynb`.
 
 ## Repository structure
 ```
+tools/       make_screenshot.py (recreates the README screenshot)
 app/         Flask backend (app.py), frontend (index.html), feature descriptions
 models/      trained Random Forest (36 features), SVM + scaler, label map, feature names
 notebooks/   full pipeline: preprocessing, feature engineering, training, evaluation

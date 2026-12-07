@@ -25,6 +25,11 @@
     letter-spacing: 1px; margin-bottom: 14px; }
   
   .input-group { margin-bottom: 10px; }
+  .example-btn { margin: 4px 6px 4px 0; padding: 7px 12px; background: #162032; color: #cfe3ff;
+                 border: 1px solid #1e90ff; border-radius: 6px; cursor: pointer; font-size: 0.8rem; }
+  .example-btn:hover { background: #1e3050; }
+  .warning-box { margin-top: 10px; padding: 8px 10px; border-left: 3px solid #e0a800;
+                 background: #2a2410; color: #f2d48a; font-size: 0.78rem; }
   .input-group label { font-size: 0.75rem; color: #8899bb; display: block; margin-bottom: 4px; }
   .input-group input { width: 100%; padding: 7px 10px; background: #0f1923; 
     border: 1px solid #1e3050; border-radius: 5px; color: #e0e6f0; font-size: 0.85rem; }
@@ -124,6 +129,11 @@
 
     <!-- LEFT: Inputs + Results -->
     <div class="left-panel">
+
+        <div class="section">
+            <h3>Try a real test cycle (UCI dataset)</h3>
+            <div id="example-buttons"></div>
+        </div>
 
         <div class="section">
             <h3>Asset Identification</h3>
@@ -241,7 +251,7 @@
 </div>
 
 <script>
-  const API_URL = "http://localhost:5000"; // Change to your deployed URL
+  const API_URL = ""; // same server that serves this page, works on any port or host
   let chatHistory = [];
   let currentPrediction = null;
 
@@ -251,29 +261,29 @@
     btn.textContent = "Analysing...";
 
     const sensor_values = {
-      ps1_mean:        parseFloat(document.getElementById("ps1_mean").value) || 0,
-      ps1_var:         parseFloat(document.getElementById("ps1_var").value) || 0,
-      ps1_drop_rate:   parseFloat(document.getElementById("ps1_drop_rate").value) || 0,
-      eps1_mean:       parseFloat(document.getElementById("eps1_mean").value) || null,
-      ps2_mean:        parseFloat(document.getElementById("ps2_mean").value) || 0,
-      ps3_mean:        parseFloat(document.getElementById("ps3_mean").value) || 0,
-      ps4_mean:        parseFloat(document.getElementById("ps4_mean").value) || 0,
-      ps5_mean:        parseFloat(document.getElementById("ps5_mean").value) || 0,
-      vs1_rms:         parseFloat(document.getElementById("vs1_rms").value) || 0,
-      vs1_kurtosis:    parseFloat(document.getElementById("vs1_kurtosis").value) || 3.0,
-      vs1_peak:        parseFloat(document.getElementById("vs1_peak").value) || 0,
-      vs1_skew:        parseFloat(document.getElementById("vs1_skew").value) || 0,
-      ts1_mean:        parseFloat(document.getElementById("ts1_mean").value) || 35,
-      ts2_mean:        parseFloat(document.getElementById("ts2_mean").value) || null,
-      fs1_mean:        parseFloat(document.getElementById("fs1_mean").value) || 0,
-      ce_mean:         parseFloat(document.getElementById("ce_mean").value) || null,
-      cp_mean:         parseFloat(document.getElementById("cp_mean").value) || null,
-      ts_gradient:     document.getElementById("ts_gradient").value !== "" ? parseFloat(document.getElementById("ts_gradient").value) : null,
-      degrad_index:    document.getElementById("degrad_index").value !== "" ? parseFloat(document.getElementById("degrad_index").value) : null,
-      actual_flow:     parseFloat(document.getElementById("actual_flow").value) || null,
-      theoretical_flow:parseFloat(document.getElementById("theoretical_flow").value) || null,
+      ps1_mean:        num("ps1_mean"),
+      ps1_var:         num("ps1_var"),
+      ps1_drop_rate:   num("ps1_drop_rate"),
+      eps1_mean:       num("eps1_mean"),
+      ps2_mean:        num("ps2_mean"),
+      ps3_mean:        num("ps3_mean"),
+      ps4_mean:        num("ps4_mean"),
+      ps5_mean:        num("ps5_mean"),
+      vs1_rms:         num("vs1_rms"),
+      vs1_kurtosis:    num("vs1_kurtosis"),
+      vs1_peak:        num("vs1_peak"),
+      vs1_skew:        num("vs1_skew"),
+      ts1_mean:        num("ts1_mean"),
+      ts2_mean:        num("ts2_mean"),
+      fs1_mean:        num("fs1_mean"),
+      ce_mean:         num("ce_mean"),
+      cp_mean:         num("cp_mean"),
+      ts_gradient:     num("ts_gradient"),
+      degrad_index:    num("degrad_index"),
+      actual_flow:     num("actual_flow"),
+      theoretical_flow:num("theoretical_flow"),
       iso_4406_code:   document.getElementById("iso_code").value || "Not measured",
-      system_efficiency: parseFloat(document.getElementById("system_efficiency").value) || null
+      system_efficiency: num("system_efficiency")
     };
     const asset_id = document.getElementById("asset_id").value.trim() || "UNASSIGNED";
     try {
@@ -295,6 +305,33 @@
     btn.disabled = false;
     btn.textContent = "Analyse Pump Health";
   }
+
+  // Empty field -> null, so the backend knows it was not measured (0 bar is a real value).
+  function num(id) {
+    const v = document.getElementById(id).value;
+    return v === "" ? null : parseFloat(v);
+  }
+
+  async function runExample(id) {
+    const res = await fetch(`${API_URL}/predict`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ example_id: id })
+    });
+    const data = await res.json();
+    currentPrediction = data;
+    displayResults(data);
+    document.getElementById("results-panel").scrollIntoView({behavior: "smooth", block: "start"});
+    addMessage("ai", `Real test cycle loaded (true class: ${data.true_class}). Prediction: ${data.pump_leakage_label}, health ${data.health_score}/100.`);
+  }
+
+  async function loadExampleButtons() {
+    const res = await fetch(`${API_URL}/examples`);
+    const list = await res.json();
+    document.getElementById("example-buttons").innerHTML = list.map(e =>
+      `<button class="example-btn" onclick="runExample(${e.id})">${e.name}</button>`).join("");
+  }
+  loadExampleButtons();
 
   function displayResults(data) {
     const panel = document.getElementById("results-panel");
@@ -323,6 +360,12 @@
         <span class="metric-label">Confidence</span>
         <span class="metric-value">${data.confidence}%</span>
       </div>
+      ${data.true_class ? `<div class="metric-row"><span class="metric-label">True class (dataset)</span><span class="metric-value">${data.true_class}</span></div>` : ""}
+      <div class="metric-row">
+        <span class="metric-label">Input coverage</span>
+        <span class="metric-value">${data.input_coverage}%</span>
+      </div>
+      ${data.warning ? `<div class="warning-box">${data.warning}</div>` : ""}
      
       <div class="metric-row">
         <span class="metric-label">Volumetric Efficiency</span>

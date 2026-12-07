@@ -20,6 +20,15 @@ with open(MODEL_DIR / "feature_names.json") as f:
 
 OLLAMA_API_URL = "http://localhost:11434/api/generate"
 
+# Real held-out test cycles for the demo buttons (exported from the notebook).
+EXAMPLES_PATH = MODEL_DIR / "example_cycles.json"
+examples = json.loads(EXAMPLES_PATH.read_text()) if EXAMPLES_PATH.exists() else []
+
+# How much each feature matters to the model (sums to 1). Used to measure how
+# much of the decision rests on real measurements instead of default values.
+importance = dict(zip(feature_names, rf_model.feature_importances_))
+COVERAGE_WARN = 0.60
+
 # Low-confidence threshold: below this, the top-1 class probability is not
 # treated as a confident single-class call. See thesis Section 4.6.1.
 CONFIDENCE_FLOOR = 0.50
@@ -44,8 +53,7 @@ def call_ollama(system_prompt, messages):
                 "model": "mistral",
                 "prompt": conversation,
                 "stream": False,
-                "temperature": 0.3,
-                "num_predict": 200,
+                "options": {"temperature": 0.3, "num_predict": 200},
             },
             timeout=30,
         )
@@ -118,6 +126,19 @@ def build_leakage_label(pred_class, pred_proba):
     return base_label
 
 
+def form_key(feature):
+    """Form field that supplies a feature, e.g. 'PS1.txt_var' -> 'ps1_var'."""
+    special = {"SE.txt_mean": "system_efficiency", "ps_multi_mean": "ps1_mean",
+               "ps_multi_var": "ps1_mean", "ps_multi_max": "ps1_mean",
+               "ts_gradient": "ts1_mean", "degrad_index": "ts1_mean"}
+    return special.get(feature, feature.replace(".txt", "").lower())
+
+
+@app.route("/examples")
+def list_examples():
+    return jsonify([{"id": i, "name": e["name"]} for i, e in enumerate(examples)])
+
+
 @app.route("/predict", methods=["POST"])
 def predict():
     body = request.get_json()
@@ -133,7 +154,14 @@ def predict():
     # field is left blank. 0 is not used as a fallback for physical readings,
     # since an unmeasured pressure/temperature/efficiency channel is not the
     # same thing as a channel reading zero.
-    g = lambda key, default: user_inputs[key] if user_inputs.get(key) is not None else default
+    provided = set()
+
+    def g(key, default):
+        value = user_inputs.get(key)
+        if value is None:
+            return default
+        provided.add(key)
+        return value
 
     ps1_mean = g("ps1_mean", 160.5)
     ps2_mean = g("ps2_mean", ps1_mean)
@@ -192,7 +220,24 @@ def predict():
         "FS1.txt_mean": g("fs1_mean", 6.5),
         "degrad_index": degrad_index,
     }
+    true_class = None
+    example_id = body.get("example_id")
+    if example_id is not None:
+        # Real test cycle: all 36 features are measured values, nothing is defaulted.
+        example = examples[int(example_id)]
+        input_map = example["features"]
+        true_class = example["true_class"]
+        asset_id = f"UCI test cycle ({example['name']})"
+        provided = {form_key(f) for f in feature_names}
+        system_efficiency = input_map["SE.txt_mean"]
+
     feature_vector = [input_map.get(fname, 0) for fname in feature_names]
+    coverage = sum(importance[f] for f in feature_names if form_key(f) in provided)
+    warning = None
+    if coverage < COVERAGE_WARN:
+        warning = (f"Only {coverage:.0%} of the model's decision weight comes from your "
+                   "measurements. The rest uses healthy-baseline defaults, so this result "
+                   "is indicative only.")
 
     X = np.array(feature_vector).reshape(1, -1)
     pred_class = int(rf_model.predict(X)[0])
@@ -216,6 +261,9 @@ def predict():
         "iso_4406_level": iso_4406_level,
         "maintenance_action": action,
         "urgency": urgency,
+        "input_coverage": round(coverage * 100),
+        "warning": warning,
+        "true_class": label_map.get(true_class) if true_class is not None else None,
         "sensor_inputs": user_inputs,
     })
 
