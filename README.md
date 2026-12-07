@@ -24,9 +24,19 @@ It classifies hydraulic pump **internal leakage** (none / weak / severe) from te
 
 5-fold CV (RF): weighted F1 0.991 ± 0.005. Removing all vibration features did not change test F1.
 
-**How to read these numbers:** the dataset comes from a single test rig with a fixed load cycle, and leakage is induced in discrete steps. Train and test cycles were split randomly, so neighbouring, near-identical cycles can appear in both sets. The scores therefore show that the pipeline works on this benchmark, not how it would perform on real machines. See *Limitations*.
+**Check for optimistic scores (blocked cross-validation).** Neighbouring cycles are almost identical, so a random split puts near-twins in both train and test. To measure this effect, consecutive cycles were grouped into blocks; a whole block goes either to training or to testing (5-fold StratifiedGroupKFold, pooled predictions, same RF settings):
+
+| Split | Weighted F1 | MCC |
+|---|---|---|
+| Random 5-fold (as in thesis) | 0.991 | 0.987 |
+| Blocks of 10 cycles | 0.982 | 0.973 |
+| Blocks of 50 cycles | 0.924 | 0.885 |
+| Blocks of 100 cycles | 0.911 | 0.868 |
+
+**How to read these numbers:** the random split overstates performance by about 7 to 8 F1 points. With large blocks, F1 stays around 0.91, so the features still separate the leakage classes when near-identical cycles are kept apart. Large blocks also remove whole operating-condition combinations from training, so part of the drop reflects that harder generalisation, not only the split effect. All results come from one test rig; they show that the pipeline works on this benchmark, not how it would perform on real machines. See *Limitations*.
 
 ## Run it
+Requires **Python 3.10 to 3.12** (the pinned packages have no prebuilt Windows wheels for 3.13).
 ```bash
 git clone https://github.com/mvrm1908-pdm/hydroadvisor.git
 cd hydroadvisor
@@ -51,7 +61,7 @@ data/        download instructions (dataset not included)
 
 ## Limitations (known, documented)
 - **One lab dataset:** fixed duty cycle, constant temperature, artificially induced leakage. No field validation.
-- **Random split** on sequential cycles probably makes test scores optimistic. A grouped / time-blocked split is planned.
+- **Random split** on sequential cycles makes test scores optimistic: blocked cross-validation lowers weighted F1 from 0.991 to about 0.91 (see Results). The deployed model is still trained on the random split.
 - **Vibration channel is sampled at 1 Hz**, too slow for bearing or cavitation frequency analysis; vibration features carry little information here.
 - **Manual input, no live data yet:** the app is currently an assessment tool with manual input. The model expects 36 features computed per 60-second load cycle, not raw sensor readings; empty fields are filled with healthy-baseline values, which lowers confidence. The architecture is designed so the input form can be replaced by an automated pipeline (data acquisition → cycle segmentation → feature extraction → prediction per cycle). This is not yet implemented, and deployment on a new machine requires retraining or recalibration with that machine's data.
 - **The chat** receives only the classification label, health score and urgency tier. It does not retrieve documents (no RAG yet) and can give generic answers.
@@ -59,7 +69,7 @@ data/        download instructions (dataset not included)
 
 ## Next steps
 - Automated feature pipeline for live sensor data (e.g. OPC UA / MQTT input, cycle segmentation, per-cycle prediction)
-- Grouped / time-blocked cross-validation to quantify the split effect
+- Health score: weak leakage currently still maps to NORMAL when volumetric efficiency is not measured; recalibrate the weights and tiers
 - Per-prediction explanations (SHAP)
 - Retrieval over maintenance documentation for the chat, evaluated against expert answers
 - Automated tests
