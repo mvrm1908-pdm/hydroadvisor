@@ -1,4 +1,5 @@
 from flask import Flask, request, jsonify
+from health import health_score as compute_health_score, urgency_tier, expected_severity
 from flask_cors import CORS
 import joblib
 import json
@@ -71,45 +72,6 @@ def compute_volumetric_efficiency(actual_flow, theoretical_flow):
     if theoretical_flow and theoretical_flow > 0:
         return round((actual_flow / theoretical_flow) * 100, 2)
     return None
-
-
-def compute_health_score(pred_proba, vol_eff, system_efficiency=None):
-    """
-    Weighted composite per thesis Table 3.4:
-      system efficiency (SE)            40%
-      inverse severe-leakage probability 35%
-      volumetric efficiency ratio        25%
-
-    system_efficiency is an optional field (matches SE.txt_mean in the
-    training data). If the operator has not supplied it, volumetric
-    efficiency is used as the best-available proxy for both the SE and
-    volumetric-efficiency terms (SE integrates volumetric, mechanical and
-    thermal losses into a single scalar; see thesis Section 2.3.4).
-    """
-    p_severe = pred_proba[2]
-    inverse_severe_score = (1 - p_severe) * 100
-    vol_eff_score = vol_eff if vol_eff is not None else 95
-    se_score = system_efficiency if system_efficiency is not None else vol_eff_score
-
-    health_score = (0.40 * se_score) + (0.35 * inverse_severe_score) + (0.25 * vol_eff_score)
-    return int(round(min(100, max(0, health_score))))
-
-
-def get_urgency_tier(health_score):
-    """
-    Four-tier maintenance decision logic per thesis Table 3.4.
-    Urgency is derived from health_score ONLY, never from the raw
-    predicted class label, so the displayed tier always agrees with the
-    numeric score shown to the user.
-    """
-    if health_score >= 75:
-        return "NORMAL", "NORMAL OPERATION"
-    elif health_score >= 60:
-        return "WATCH", "PLAN MAINTENANCE"
-    elif health_score >= 40:
-        return "CAUTION", "EXPEDITED MAINTENANCE"
-    else:
-        return "URGENT", "IMMEDIATE ACTION REQUIRED"
 
 
 def build_leakage_label(pred_class, pred_proba):
@@ -247,8 +209,9 @@ def predict():
     theoretical_flow = user_inputs.get("theoretical_flow")
     vol_eff = compute_volumetric_efficiency(actual_flow, theoretical_flow) if actual_flow else None
 
-    health_score = compute_health_score(pred_proba, vol_eff, system_efficiency)
-    urgency, action = get_urgency_tier(health_score)
+    # System efficiency is already a model input, so it is not counted again here.
+    health_score = compute_health_score(pred_proba, vol_eff)
+    urgency, action = urgency_tier(health_score)
     leakage_label = build_leakage_label(pred_class, pred_proba)
 
     return jsonify({
@@ -257,6 +220,7 @@ def predict():
         "pump_leakage_label": leakage_label,
         "confidence": round(max(pred_proba) * 100, 1),
         "health_score": health_score,
+        "expected_severity": round(expected_severity(pred_proba), 2),
         "volumetric_efficiency": vol_eff,
         "iso_4406_level": iso_4406_level,
         "maintenance_action": action,

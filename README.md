@@ -13,7 +13,7 @@ It classifies hydraulic pump **internal leakage** (none / weak / severe) from te
 ## What it does
 1. **Feature pipeline (notebook):** 36 features from pressure, flow, motor power, temperature, vibration and efficiency channels, each mapped to a physical degradation mechanism (internal leakage, abrasive wear, cavitation, contamination).
 2. **Classifiers:** Random Forest (deployed) and SVM-RBF (comparison).
-3. **Decision logic:** health score = 40 % system efficiency + 35 % (1 − P(severe leakage)) + 25 % volumetric efficiency → four urgency tiers.
+3. **Decision logic (version 2):** health score = 100 × (1 − expected leakage severity), with severity = 0.35 × P(weak) + P(severe). If volumetric efficiency is measured, it adds 30 % (below 85 % = worn, above 93 % = healthy, from test-field practice). Four urgency tiers: NORMAL ≥ 75, WATCH ≥ 60, CAUTION ≥ 40, URGENT below. The thesis version (40 % system efficiency, 35 % inverse P(severe), 25 % vol. eff.) ignored weak leakage, counted system efficiency twice (it is already a model input) and filled a missing vol. eff. with 95 %; see `app/health.py`.
 4. **Web app:** Flask backend + HTML frontend; optional chat via a local Mistral 7B model (Ollama). No cloud API, runs offline.
 
 ## Results (UCI dataset, 1,449 stable cycles, 290-cycle hold-out test set)
@@ -34,6 +34,27 @@ It classifies hydraulic pump **internal leakage** (none / weak / severe) from te
 | Blocks of 100 cycles | 0.911 | 0.868 |
 
 **How to read these numbers:** the random split overstates performance by about 7 to 8 F1 points. With large blocks, F1 stays around 0.91, so the features still separate the leakage classes when near-identical cycles are kept apart. Large blocks also remove whole operating-condition combinations from training, so part of the drop reflects that harder generalisation, not only the split effect. All results come from one test rig; they show that the pipeline works on this benchmark, not how it would perform on real machines. See *Limitations*.
+
+**Model fit check (blocked CV, blocks of 50 cycles).** Four model sizes were compared:
+
+| Model size | Train F1 | Blocked test F1 | Gap |
+|---|---|---|---|
+| Very simple (depth 3) | 0.936 | 0.845 ± 0.059 | 0.091 |
+| Simple (depth 6) | 0.992 | 0.903 ± 0.042 | 0.089 |
+| Current model (depth 12) | 1.000 | 0.919 ± 0.052 | 0.081 |
+| Unrestricted | 1.000 | 0.928 ± 0.047 | 0.072 |
+
+No underfitting: simpler models score lower. No harmful overfitting: test F1 does not fall as the model grows. The gap stays at about 0.08 for every size, so it comes from differences between operating blocks, not from memorising training cycles. The unrestricted model is 0.009 better, which is well inside the fold spread, so the current model is kept.
+
+**Maintenance tiers on the test set (health score v2):**
+
+| True class | NORMAL | WATCH | CAUTION | URGENT |
+|---|---|---|---|---|
+| No leakage | 98 | 0 | 0 | 0 |
+| Weak leakage | 0 | 81 | 14 | 1 |
+| Severe leakage | 0 | 0 | 1 | 95 |
+
+No severe-leakage cycle is shown as NORMAL. One weak-leakage cycle is shown as URGENT because the classifier predicted it as severe: a false alarm, which is the safer error direction.
 
 ## Run it
 Requires **Python 3.10 to 3.12** (the pinned packages have no prebuilt Windows wheels for 3.13).
@@ -65,11 +86,10 @@ data/        download instructions (dataset not included)
 - **Vibration channel is sampled at 1 Hz**, too slow for bearing or cavitation frequency analysis; vibration features carry little information here.
 - **Manual input, no live data yet:** the app is currently an assessment tool with manual input. The model expects 36 features computed per 60-second load cycle, not raw sensor readings; empty fields are filled with healthy-baseline values, which lowers confidence. The architecture is designed so the input form can be replaced by an automated pipeline (data acquisition → cycle segmentation → feature extraction → prediction per cycle). This is not yet implemented, and deployment on a new machine requires retraining or recalibration with that machine's data.
 - **The chat** receives only the classification label, health score and urgency tier. It does not retrieve documents (no RAG yet) and can give generic answers.
-- Health-score weights and tier thresholds are design choices, not calibrated against maintenance cost data.
+- Health-score weights and tier thresholds are engineering choices checked against the test set (each true class lands in a sensible tier), not calibrated against maintenance cost data.
 
 ## Next steps
 - Automated feature pipeline for live sensor data (e.g. OPC UA / MQTT input, cycle segmentation, per-cycle prediction)
-- Health score: weak leakage currently still maps to NORMAL when volumetric efficiency is not measured; recalibrate the weights and tiers
 - Per-prediction explanations (SHAP)
 - Retrieval over maintenance documentation for the chat, evaluated against expert answers
 - Automated tests
